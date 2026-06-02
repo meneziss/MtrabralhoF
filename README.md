@@ -9,11 +9,7 @@ para todos os destinatários cadastrados.
 
 ## Integrantes
 
-- Nome completo 1
-- Nome completo 2
-- Nome completo 3
-
-> Substitua pelos nomes do grupo.
+- Maria Clara Menezes dos Santos
 
 ---
 
