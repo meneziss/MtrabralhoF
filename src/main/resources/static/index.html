@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Envio de E-mails em Lote · RabbitMQ</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: system-ui, "Segoe UI", Arial, sans-serif;
+            margin: 0; background: #f4f6f9; color: #1f2933;
+        }
+        header {
+            background: #ff6600; color: #fff; padding: 20px 24px;
+        }
+        header h1 { margin: 0; font-size: 1.3rem; }
+        header p { margin: 4px 0 0; opacity: .9; font-size: .9rem; }
+        main {
+            max-width: 880px; margin: 24px auto; padding: 0 16px;
+            display: grid; gap: 20px; grid-template-columns: 1fr 1fr;
+        }
+        .card {
+            background: #fff; border-radius: 10px; padding: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,.08);
+        }
+        .card.full { grid-column: 1 / -1; }
+        h2 { margin: 0 0 14px; font-size: 1.05rem; }
+        label { display: block; font-size: .82rem; margin: 10px 0 4px; font-weight: 600; }
+        input, textarea {
+            width: 100%; padding: 9px 10px; border: 1px solid #cbd2d9;
+            border-radius: 6px; font-size: .92rem; font-family: inherit;
+        }
+        textarea { resize: vertical; min-height: 80px; }
+        button {
+            margin-top: 14px; background: #ff6600; color: #fff; border: none;
+            padding: 10px 16px; border-radius: 6px; font-size: .92rem;
+            cursor: pointer; font-weight: 600;
+        }
+        button:hover { background: #e65c00; }
+        button.secondary { background: #52606d; }
+        button.secondary:hover { background: #3e4c59; }
+        table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4e7eb; font-size: .88rem; }
+        th { color: #616e7c; font-weight: 600; }
+        .del { background: #d64545; padding: 4px 9px; margin: 0; font-size: .78rem; }
+        .del:hover { background: #ba2525; }
+        #toast {
+            position: fixed; bottom: 20px; right: 20px; background: #2f855a;
+            color: #fff; padding: 12px 18px; border-radius: 8px; opacity: 0;
+            transition: opacity .3s; pointer-events: none; max-width: 320px;
+        }
+        #toast.show { opacity: 1; }
+        #toast.erro { background: #c53030; }
+        .hint { font-size: .78rem; color: #616e7c; margin-top: 10px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>📧 Envio de E-mails em Lote</h1>
+    <p>Spring Boot + RabbitMQ — a solicitação vai para a fila e é processada por um consumidor.</p>
+</header>
+
+<main>
+    <!-- Cadastro de e-mail -->
+    <section class="card">
+        <h2>1. Cadastrar e-mail</h2>
+        <label for="nome">Nome</label>
+        <input id="nome" placeholder="Ex.: João da Silva">
+        <label for="endereco">E-mail</label>
+        <input id="endereco" type="email" placeholder="joao@exemplo.com">
+        <button onclick="cadastrar()">Cadastrar</button>
+    </section>
+
+    <!-- Solicitar envio -->
+    <section class="card">
+        <h2>2. Solicitar envio em lote</h2>
+        <label for="assunto">Assunto</label>
+        <input id="assunto" placeholder="Ex.: Comunicado importante">
+        <label for="corpo">Mensagem</label>
+        <textarea id="corpo" placeholder="Escreva a mensagem..."></textarea>
+        <button onclick="enviar()">Publicar na fila →</button>
+        <p class="hint">A mensagem é publicada no RabbitMQ; o consumidor envia depois (assíncrono).</p>
+    </section>
+
+    <!-- Lista de e-mails -->
+    <section class="card full">
+        <h2>E-mails cadastrados <button class="secondary" style="float:right;margin:0" onclick="listar()">Atualizar</button></h2>
+        <table>
+            <thead>
+            <tr><th>ID</th><th>Nome</th><th>E-mail</th><th></th></tr>
+            </thead>
+            <tbody id="tabela"></tbody>
+        </table>
+    </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+    const API = "/api";
+
+    function toast(msg, erro = false) {
+        const t = document.getElementById("toast");
+        t.textContent = msg;
+        t.className = "show" + (erro ? " erro" : "");
+        setTimeout(() => (t.className = ""), 3500);
+    }
+
+    async function listar() {
+        const res = await fetch(`${API}/emails`);
+        const dados = await res.json();
+        const tbody = document.getElementById("tabela");
+        tbody.innerHTML = "";
+        if (dados.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" style="color:#9aa5b1">Nenhum e-mail cadastrado.</td></tr>`;
+            return;
+        }
+        for (const e of dados) {
+            tbody.innerHTML += `
+                <tr>
+                    <td>${e.id}</td>
+                    <td>${e.nome ?? ""}</td>
+                    <td>${e.endereco ?? ""}</td>
+                    <td><button class="del" onclick="remover(${e.id})">Remover</button></td>
+                </tr>`;
+        }
+    }
+
+    async function cadastrar() {
+        const nome = document.getElementById("nome").value.trim();
+        const endereco = document.getElementById("endereco").value.trim();
+        if (!endereco) return toast("Informe o e-mail.", true);
+        const res = await fetch(`${API}/emails`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nome, endereco })
+        });
+        if (res.ok) {
+            document.getElementById("nome").value = "";
+            document.getElementById("endereco").value = "";
+            toast("E-mail cadastrado!");
+            listar();
+        } else {
+            toast("Erro ao cadastrar.", true);
+        }
+    }
+
+    async function remover(id) {
+        const res = await fetch(`${API}/emails/${id}`, { method: "DELETE" });
+        if (res.ok) { toast("Removido."); listar(); }
+        else toast("Erro ao remover.", true);
+    }
+
+    async function enviar() {
+        const assunto = document.getElementById("assunto").value.trim();
+        const corpo = document.getElementById("corpo").value.trim();
+        if (!assunto || !corpo) return toast("Preencha assunto e mensagem.", true);
+        const res = await fetch(`${API}/envios`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ assunto, corpo })
+        });
+        const dados = await res.json();
+        if (res.ok) {
+            toast(`Publicado na fila! ${dados.destinatarios} destinatário(s).`);
+            document.getElementById("assunto").value = "";
+            document.getElementById("corpo").value = "";
+        } else {
+            toast("Erro ao publicar.", true);
+        }
+    }
+
+    listar();
+</script>
+</body>
+</html>
